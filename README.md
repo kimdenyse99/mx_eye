@@ -132,8 +132,13 @@ tracking and its preview. Original video is unchanged. The exact operation is
 stores its multiplier so changes can be reproduced for that source frame.
 
 In **Calibration**, use **Load calibration…** to select an mx_calibrator/mx_eye
-profile JSON. It applies immediately and is copied into the local calibration
-folder for restoration at restart. Opening a video, loading a configuration or
+profile JSON (mx_calibrator: **Export profile…**). It applies immediately and is
+copied into the local calibration folder for restoration at restart. Given an
+mx-eye configuration file instead (File → Save, or mx_calibrator's **Export
+settings for mx_eye…**), it offers the calibration stored in that file, saying
+whether it includes head compensation. The main window's X/Y plots always show
+the uncalibrated signal; calibrated gaze appears in the calibration workspace,
+in the samples sent to MXBI Flow and in `tracking.csv`. Opening a video, loading a configuration or
 editing tracking/camera settings does not replace the selected profile; calibration
 changes are explicit in the calibration workspace. A profile is only applied when
 its declared input matches the tracking mode; otherwise the main status says it

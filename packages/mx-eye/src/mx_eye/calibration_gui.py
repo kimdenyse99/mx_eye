@@ -11,7 +11,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore as C
 from PySide6 import QtWidgets as W
 
-from .calibration import CalibrationProfile, CalibrationStore
+from .calibration import CalibrationProfile, CalibrationStore, read_calibration_file
 
 
 class CalibrationWindow(W.QMainWindow):
@@ -253,13 +253,32 @@ class CalibrationWindow(W.QMainWindow):
         path, _ = W.QFileDialog.getOpenFileName(self, 'Load calibration', '', 'JSON (*.json)')
         if not path:
             return
+        name = Path(path).name
         try:
-            profile = self.store.import_profile(Path(path))
+            profile, from_configuration = read_calibration_file(Path(path))
+        except (OSError, TypeError, ValueError) as exc:
+            W.QMessageBox.warning(self, 'Cannot load calibration', str(exc))
+            return
+        if from_configuration:
+            head = (f'head compensation k = {profile.head_comp_x_slope:.4f}, '
+                    f'CR x reference {profile.head_comp_x_ref:.1f} px'
+                    if profile.head_compensated else 'no head compensation')
+            answer = W.QMessageBox.question(
+                self, 'Load calibration',
+                f'{name} is an mx-eye configuration file (settings), not a calibration '
+                f'profile.\n\nIt contains the calibration for “{profile.animal_id}” '
+                f'({head}). Load that calibration?\n\nA calibration fitted in '
+                'mx_calibrator is in the file from its Export profile… button.')
+            if answer != W.QMessageBox.StandardButton.Yes:
+                return
+        try:
+            self.store.save_and_activate(profile, new_version=False)
         except (OSError, TypeError, ValueError) as exc:
             W.QMessageBox.warning(self, 'Cannot load calibration', str(exc))
             return
         self._load_profile(profile)
-        self.status.setText(f'Loaded and active · {Path(path).name} · {profile.animal_id}')
+        source = ' (from configuration)' if from_configuration else ''
+        self.status.setText(f'Loaded and active · {name}{source} · {profile.animal_id}')
 
     def _profile_from_controls(self) -> CalibrationProfile:
         animal = self.animal.text().strip() or "default"

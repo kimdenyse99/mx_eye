@@ -97,7 +97,8 @@ and provenance. The workspace members live in `packages/mx-eye`,
   Tools contains optional diagnostics from existing counters and GUI timing only
   while open. Calibration opens the non-modal workspace; Load calibration imports
   mx_calibrator-compatible JSON, preserving its identity and transform, and saves
-  a local active copy. Source/video/settings changes preserve the active profile.
+  a local active copy. A `format: "mx-eye"` configuration file offers its
+  embedded calibration after a confirmation; other files get one short message. Source/video/settings changes preserve the active profile.
   Only a matching declared input coordinate system is calibrated; mismatches stay
   loaded but are labelled inactive. Preview rotation is never sent over the network.
 - **Head compensation (x):** calibration profiles accept mx_calibrator's

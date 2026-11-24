@@ -139,6 +139,39 @@ def default_calibration_root() -> Path:
     return calibration_root()
 
 
+def read_calibration_file(path: Path) -> tuple[CalibrationProfile, bool]:
+    """Read a calibration profile, or the calibration inside an mx-eye configuration.
+
+    Returns the profile and whether it came from a configuration file (one with
+    ``format: "mx-eye"``, as written by File → Save or mx_calibrator's Export
+    settings for mx_eye). Other files are refused with a short explanation
+    instead of one validation error per unexpected key.
+    """
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path.name} is not a JSON file ({exc}).") from exc
+    kind = data.get("format") if isinstance(data, dict) else None
+    if kind == "mx-eye":
+        nested = data.get("calibration")
+        if nested is None:
+            raise ValueError(
+                f"{path.name} is an mx-eye configuration file (settings), not a "
+                "calibration profile, and it contains no calibration. Load it with "
+                "File → Load configuration. For a calibration from mx_calibrator, use "
+                "its Export profile… or Save to mx_eye."
+            )
+        return CalibrationProfile.model_validate(nested), True
+    if not isinstance(data, dict) or kind not in (None, "mx-eye-calibration"):
+        raise ValueError(
+            f"{path.name} is not an mx-eye calibration profile (format: {kind!r}). "
+            'Calibration profiles have "format": "mx-eye-calibration"; mx_calibrator '
+            "writes them with Export profile…."
+        )
+    return CalibrationProfile.model_validate(data), False
+
+
 def _legacy_calibration_root() -> Path:
     """Return the original AppData location for one-time migration."""
     if os.name == "nt":
@@ -209,8 +242,11 @@ class CalibrationStore:
         return path
 
     def import_profile(self, path: Path) -> CalibrationProfile:
-        """Keep a local copy of an external profile, with its original identity."""
-        profile = CalibrationProfile.model_validate_json(path.read_text(encoding='utf-8'))
+        """Keep a local copy of an external profile, with its original identity.
+
+        An mx-eye configuration file contributes the calibration stored in it.
+        """
+        profile, _ = read_calibration_file(Path(path))
         self.save_and_activate(profile, new_version=False)
         return profile
 
