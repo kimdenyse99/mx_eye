@@ -26,6 +26,7 @@ from .config import (
 )
 from .helptext import TIPS, add_tooltips
 from .paths import data_root
+from .reference_overlay import ReferenceOverlayWindow
 from .service import Service
 from .simulation import SIMULATION_HINT, Simulation
 from .widgets import EyeView, Parameter, Section, SeekSlider, label
@@ -262,6 +263,7 @@ class Window(W.QMainWindow):
         self.recording_rate = 0
         self._closing = False
         self.calibration_window = None
+        self.overlay_window = None
         self.saved_source_path = config.value.source.path
         self.pending_video_path = None
         self._reason_text = self._error_text = ""
@@ -341,6 +343,7 @@ class Window(W.QMainWindow):
             self.file_menu.addAction(title, callback)
         self.menuBar().addAction("Settings", self.settings)
         self.menuBar().addAction("Calibration", self.show_calibration)
+        self.menuBar().addAction("Overlay", self.show_overlay)
         tools = self.menuBar().addMenu("Tools")
         tools.addAction("Timing / performance diagnostics…", self.show_diagnostics)
         tools.addAction("Runtime log folder…", self.show_runtime_log)
@@ -769,6 +772,15 @@ class Window(W.QMainWindow):
         self.calibration_window.show()
         self.calibration_window.raise_()
         self.calibration_window.activateWindow()
+
+    def show_overlay(self):
+        if self.overlay_window is None:
+            # The GUI timer redraws the source view, so edits show on its next tick.
+            recordings = Path(self.service.config.value.recording.directory).expanduser()
+            self.overlay_window = ReferenceOverlayWindow(self, str(recordings))
+        self.overlay_window.show()
+        self.overlay_window.raise_()
+        self.overlay_window.activateWindow()
 
     def apply_calibration_profile(self, profile):
         self.service.config.value.calibration = profile
@@ -1443,8 +1455,13 @@ class Window(W.QMainWindow):
         full_params = payload["tracking"].model_copy(
             update={"template_radius": self.parameters["template_radius"].spin.value()}
         )
+        source_frame = payload["frame"]
+        if self.overlay_window is not None:
+            source_frame = self.overlay_window.compose(
+                source_frame, payload["scale"], fresh=fresh_payload)
+            self.full.overlay_caption = self.overlay_window.overlay_caption()
         self.full.set_frame(
-            payload["frame"],
+            source_frame,
             r,
             scale=payload["scale"],
             crosshairs=self.crosshairs.isChecked(),
@@ -1574,6 +1591,8 @@ class Window(W.QMainWindow):
             pass
         if self.calibration_window is not None:
             self.calibration_window.close()
+        if self.overlay_window is not None:
+            self.overlay_window.close()
         self.timer.stop()
         self.service.close()
         event.accept()

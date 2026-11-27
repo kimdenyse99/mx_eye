@@ -108,6 +108,20 @@ and provenance. The workspace members live in `packages/mx-eye`,
   a corneal reflection has no calibrated position and is sent without VALID. Only
   k and the reference are applied here; fitting them stays in mx_calibrator.
 
+- **Overlay (reference overlay):** non-modal window for returning the camera to a
+  recorded position. Add one or more earlier recordings (`video.mkv`, other
+  videos or still images), choose the moment to show with the Frame slider, and
+  pick Blend, Difference (aligned areas turn dark) or Edges (coloured outlines;
+  the default for second and later references). Each reference has its own
+  opacity, colour and visibility tick; "Show overlays" hides all at once. The
+  overlay is composited only into the GUI source preview, never into
+  acquisition, tracking, recording or network samples; the source view shows
+  "Reference overlay · N references" while active. While the window is open a
+  phase-correlation estimate (≤5 Hz, on a ≤320 px copy) reports the live image's
+  translation relative to each reference in source pixels with a match score;
+  it ignores rotation/zoom, and a different resolution is stretched and flagged.
+  References are not saved in the configuration.
+
 Camera index 0 is usually the first camera. On Windows, Auto chooses DirectShow;
 MSMF is available if the camera works better with that backend. Set a camera mode
 supported by your OV9281, for example 640x480, requested 120 FPS, MJPG. These are

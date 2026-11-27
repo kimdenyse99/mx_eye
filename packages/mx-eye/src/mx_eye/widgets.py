@@ -190,6 +190,7 @@ class EyeView(W.QWidget):
         self.circle = True
         self.inset = True
         self.area_limit = None
+        self.overlay_caption = ""
         self.zoom = 1.0
         self.zoom_center = (0.5, 0.5)
         self.zoom_reset = None
@@ -392,6 +393,13 @@ class EyeView(W.QWidget):
                         painter.setPen(G.QPen(G.QColor(stroke), width))
                         painter.drawLine(p + C.QPointF(-8, 0), p + C.QPointF(8, 0))
                         painter.drawLine(p + C.QPointF(0, -8), p + C.QPointF(0, 8))
+        if not self.crop and self.overlay_caption:
+            painter.setFont(self.font())
+            width = painter.fontMetrics().horizontalAdvance(self.overlay_caption) + 16
+            box = C.QRectF(8, self.height() - 33, width, 25)
+            painter.fillRect(box, G.QColor(0, 0, 0, 200))
+            painter.setPen(G.QColor("#50dcff"))
+            painter.drawText(box, C.Qt.AlignCenter, self.overlay_caption)
         if not self.crop and self.inset and self.template_image is not None:
             size = min(110, max(55, min(iw, ih) * 0.22))
             x = max(8, min(self.width() - size - 12, self.offset[0] + iw - size - 10))

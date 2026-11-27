@@ -179,7 +179,7 @@ def test_gui_menus_modes_and_suspended_views(monkeypatch, tmp_path):
     app.processEvents()
     try:
         assert [a.text() for a in window.menuBar().actions()] == [
-            "File", "Settings", "Calibration", "Tools"
+            "File", "Settings", "Calibration", "Overlay", "Tools"
         ]
         calibration_action = window.menuBar().actions()[2]
         assert calibration_action.menu() is None
