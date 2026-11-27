@@ -126,3 +126,35 @@ def test_window_lists_references_and_estimates_alignment(tmp_path, monkeypatch):
     view.grab()
     window.close()
     app.processEvents()
+
+
+def test_reference_brightness_scales_only_the_reference():
+    ref = Reference(path="ref.png", color=(255, 0, 0), image=np.full((48, 64, 3), 60, np.uint8),
+                    opacity=1.0)
+    live = np.zeros((48, 64, 3), np.uint8)
+    assert int(compose(live, [ref])[0, 0, 0]) == 60
+    ref.brightness = 2.0
+    assert int(compose(live, [ref])[0, 0, 0]) == 120
+    ref.brightness = 5.0
+    assert int(compose(live, [ref])[0, 0, 0]) == 255
+    assert int(ref.image[0, 0, 0]) == 60, "the decoded reference itself is unchanged"
+
+
+def test_new_references_start_at_live_brightness(tmp_path, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from mx_eye.reference_overlay import ReferenceOverlayWindow
+    from PySide6 import QtWidgets as W
+
+    app = W.QApplication.instance() or W.QApplication([])
+    cv2.imwrite(str(tmp_path / "a.png"), np.full((10, 12, 3), 50, np.uint8))
+    live = {"value": 2.5}
+    window = ReferenceOverlayWindow(live_brightness=lambda: live["value"])
+    ref = window.add_reference(str(tmp_path / "a.png"))
+    assert ref.brightness == 2.5 and window.brightness_label.text() == "2.50×"
+    window.brightness.setValue(150)
+    assert ref.brightness == 1.5
+    live["value"] = 3.0
+    window.brightness_reset.click()
+    assert ref.brightness == 3.0
+    window.close()
+    app.processEvents()

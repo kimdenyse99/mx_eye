@@ -119,6 +119,9 @@ class Reference:
     enabled: bool = True
     mode: str = "Blend"
     opacity: float = 0.5
+    # Gain applied to the reference pixels only (like Settings > image brightness,
+    # which brightens the live preview but never the recorded video).
+    brightness: float = 1.0
     shift: tuple[float, float, float] | None = None
     _cache: dict = field(default_factory=dict, repr=False)
 
@@ -134,18 +137,21 @@ class Reference:
 
     def prepared(self, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Reference BGR, gray and edge mask resized to a live frame shape (h, w)."""
-        if shape not in self._cache:
+        key = (shape, self.brightness)
+        if key not in self._cache:
             assert self.image is not None
             bgr = self.image
             if bgr.shape[:2] != shape:
                 bgr = cv2.resize(bgr, (shape[1], shape[0]), interpolation=cv2.INTER_AREA)
+            if self.brightness != 1.0:
+                bgr = cv2.convertScaleAbs(bgr, alpha=self.brightness)
             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
             blurred = cv2.GaussianBlur(gray, (5, 5), 0)
             median = float(np.median(blurred))
             edges = cv2.Canny(blurred, int(max(0, 0.66 * median)), int(min(255, 1.33 * median) or 50))
             edges = cv2.dilate(edges, np.ones((2, 2), np.uint8)) > 0
-            self._cache = {shape: (bgr, gray, edges)}
-        return self._cache[shape]
+            self._cache = {key: (bgr, gray, edges)}
+        return self._cache[key]
 
 
 def compose(frame: np.ndarray, references: list[Reference]) -> np.ndarray:
@@ -179,8 +185,10 @@ class ReferenceOverlayWindow(W.QMainWindow):
 
     changed = C.Signal()
 
-    def __init__(self, parent=None, start_dir: str = "") -> None:
+    def __init__(self, parent=None, start_dir: str = "", live_brightness=None) -> None:
         super().__init__(parent)
+        # Returns the live image-brightness multiplier, so new references match the preview.
+        self.live_brightness = live_brightness or (lambda: 1.0)
         self.setWindowTitle("mx_eye · Reference overlay")
         self.resize(520, 560)
         self.references: list[Reference] = []
@@ -252,6 +260,25 @@ class ReferenceOverlayWindow(W.QMainWindow):
         opacity_row.addWidget(self.opacity, 1)
         opacity_row.addWidget(self.opacity_label)
         form.addRow("Opacity", opacity_row)
+        brightness_row = W.QHBoxLayout()
+        self.brightness = W.QSlider(C.Qt.Horizontal)
+        self.brightness.setRange(10, 400)
+        self.brightness.setToolTip(
+            "Brighten or darken this reference only (0.1–4×). New references start at the "
+            "live image brightness, because recordings keep the unbrightened camera pixels."
+        )
+        self.brightness.valueChanged.connect(self._style_changed)
+        self.brightness_label = W.QLabel("1.00×")
+        self.brightness_label.setMinimumWidth(40)
+        self.brightness_reset = W.QToolButton()
+        self.brightness_reset.setText("Match live")
+        self.brightness_reset.setToolTip("Use the current live image brightness (Settings).")
+        self.brightness_reset.clicked.connect(
+            lambda: self.brightness.setValue(round(self._live_brightness() * 100)))
+        brightness_row.addWidget(self.brightness, 1)
+        brightness_row.addWidget(self.brightness_label)
+        brightness_row.addWidget(self.brightness_reset)
+        form.addRow("Brightness", brightness_row)
         self.color_button = W.QPushButton("Colour…")
         self.color_button.setToolTip("Colour of the edge outline and list swatch.")
         self.color_button.clicked.connect(self._pick_color)
@@ -293,7 +320,8 @@ class ReferenceOverlayWindow(W.QMainWindow):
             W.QMessageBox.warning(self, "mx_eye", "Could not add:\n" + "\n".join(errors))
 
     def add_reference(self, path: str, seconds: float = 0.0) -> Reference:
-        ref = Reference(path=str(path), color=COLORS[len(self.references) % len(COLORS)])
+        ref = Reference(path=str(path), color=COLORS[len(self.references) % len(COLORS)],
+                        brightness=self._live_brightness())
         ref.duration = video_duration(ref.path)
         ref.load(seconds)
         if self.references:
@@ -351,6 +379,8 @@ class ReferenceOverlayWindow(W.QMainWindow):
         self.mode.setCurrentText(ref.mode)
         self.opacity.setValue(round(ref.opacity * 100))
         self.opacity_label.setText(f"{round(ref.opacity * 100)}%")
+        self.brightness.setValue(round(ref.brightness * 100))
+        self.brightness_label.setText(f"{ref.brightness:.2f}×")
         self._loading = False
         self._show_position(ref.position, ref.duration)
         assert ref.image is not None
@@ -391,7 +421,16 @@ class ReferenceOverlayWindow(W.QMainWindow):
         ref.mode = self.mode.currentText()
         ref.opacity = self.opacity.value() / 100
         self.opacity_label.setText(f"{self.opacity.value()}%")
+        ref.brightness = self.brightness.value() / 100
+        self.brightness_label.setText(f"{ref.brightness:.2f}×")
         self._emit()
+
+    def _live_brightness(self) -> float:
+        try:
+            value = float(self.live_brightness())
+        except (TypeError, ValueError):
+            return 1.0
+        return min(4.0, max(0.1, value)) if math.isfinite(value) else 1.0
 
     def _pick_color(self) -> None:
         ref = self.current()

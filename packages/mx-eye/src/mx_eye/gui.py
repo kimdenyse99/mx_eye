@@ -777,7 +777,9 @@ class Window(W.QMainWindow):
         if self.overlay_window is None:
             # The GUI timer redraws the source view, so edits show on its next tick.
             recordings = Path(self.service.config.value.recording.directory).expanduser()
-            self.overlay_window = ReferenceOverlayWindow(self, str(recordings))
+            self.overlay_window = ReferenceOverlayWindow(
+                self, str(recordings),
+                live_brightness=lambda: self.service.config.value.tracking.image_brightness)
         self.overlay_window.show()
         self.overlay_window.raise_()
         self.overlay_window.activateWindow()
