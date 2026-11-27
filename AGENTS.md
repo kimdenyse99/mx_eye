@@ -113,7 +113,9 @@ and provenance. The workspace members live in `packages/mx-eye`,
   videos or still images), choose the moment to show with the Frame slider, and
   pick Blend, Difference (aligned areas turn dark) or Edges (coloured outlines;
   the default for second and later references). Each reference has its own
-  opacity, colour and visibility tick; "Show overlays" hides all at once. The
+  opacity, brightness (0.1–4×; starts at the live image brightness because
+  recordings keep unbrightened pixels, "Match live" resets it), colour and
+  visibility tick; "Show overlays" hides all at once. The
   overlay is composited only into the GUI source preview, never into
   acquisition, tracking, recording or network samples; the source view shows
   "Reference overlay · N references" while active. While the window is open a
