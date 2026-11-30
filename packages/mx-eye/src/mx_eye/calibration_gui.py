@@ -12,6 +12,10 @@ from PySide6 import QtCore as C
 from PySide6 import QtWidgets as W
 
 from .calibration import CalibrationProfile, CalibrationStore
+from .experiment_events import ScreenStimulus, TaskScreen
+
+STIMULUS_COLOR = "#f2a33a"  # Boxes, as in mx_calibrator's placeholders.
+FIXATION_COLOR = "#00c800"  # Circles (fixation points).
 
 
 class CalibrationWindow(W.QMainWindow):
@@ -24,9 +28,14 @@ class CalibrationWindow(W.QMainWindow):
         store: CalibrationStore,
         profile: CalibrationProfile | None = None,
         parent=None,
+        *,
+        task_screen: TaskScreen | None = None,
     ) -> None:
         super().__init__(parent)
         self.store = store
+        self.task_screen = task_screen
+        self._task_revision: int | None = None
+        self._task_items: list = []
         self.profile = profile or CalibrationProfile(animal_id="default")
         self._last_raw: tuple[float, float, float] | None = None
         self._history: deque[tuple[float, float, float, float]] = deque()
@@ -74,6 +83,23 @@ class CalibrationWindow(W.QMainWindow):
         fit = W.QPushButton("Fit screen")
         fit.clicked.connect(self._fit_screen)
         header.addWidget(fit)
+        self.show_task = W.QCheckBox("Task stimuli")
+        self.show_task.setChecked(True)
+        self.show_task.setToolTip(
+            "Draw where MXBI Flow's stimuli are, from its stimulus events: circles "
+            "for circle stimuli (fixation points), labelled boxes for everything "
+            "else. Positions and sizes are exact; images and colours are not shown."
+        )
+        self.show_task.toggled.connect(lambda _checked: self._refresh_task(force=True))
+        self.task_label = W.QLabel()
+        self.task_label.setWordWrap(True)
+        task_row = W.QHBoxLayout()
+        task_row.addWidget(self.task_label, 1)
+        task_row.addWidget(self.show_task)
+        left_layout.addLayout(task_row)
+        if task_screen is None:
+            self.show_task.hide()
+            self.task_label.hide()
 
         self.plot = pg.PlotWidget(background="#4b535d")
         self.plot.setMenuEnabled(False)
@@ -97,6 +123,11 @@ class CalibrationWindow(W.QMainWindow):
         )
         self.plot.addItem(self.trace)
         self.plot.addItem(self.current)
+        self._task_timer = C.QTimer(self)
+        self._task_timer.setInterval(50)
+        self._task_timer.timeout.connect(self._refresh_task)
+        if task_screen is not None:
+            self._task_timer.start()
         left_layout.addWidget(self.plot, 1)
         layout.addWidget(left, 3)
 
@@ -298,6 +329,9 @@ class CalibrationWindow(W.QMainWindow):
         )
         size = (self.profile.screen_width, self.profile.screen_height)
         size_changed = size != self._screen_size
+        if size_changed:
+            # Stimuli are placed through the same rotation, which uses the width.
+            self._task_revision = None
         self._screen_size = size
         display_width, display_height = self._display_size()
         self.screen_page.setRect(0, 0, display_width, display_height)
@@ -392,6 +426,66 @@ class CalibrationWindow(W.QMainWindow):
             f"Saved and active · "
             f"{saved.created_at.astimezone().strftime('%Y-%m-%d %H:%M:%S')}"
         )
+
+    def _refresh_task(self, force: bool = False) -> None:
+        """Redraw the task's stimuli when MXBI Flow reported a change."""
+        if self.task_screen is None:
+            return
+        state = self.task_screen.snapshot()
+        if not force and state.revision == self._task_revision:
+            return
+        self._task_revision = state.revision
+        for item in self._task_items:
+            self.plot.removeItem(item)
+        self._task_items = []
+        if self.show_task.isChecked():
+            for stimulus in state.stimuli:
+                for item in self._stimulus_items(stimulus):
+                    self.plot.addItem(item)
+                    self._task_items.append(item)
+        if state.revision == 0:
+            self.task_label.setText("Task: no events from MXBI Flow yet")
+            return
+        parts = [part for part in (
+            state.animal, state.stage,
+            f"trial {state.trial_id}" if state.trial_id is not None else None,
+        ) if part]
+        count = len(state.stimuli)
+        parts.append(f"{count} stimulus" if count == 1 else f"{count} stimuli")
+        screen = (self.profile.screen_width, self.profile.screen_height)
+        if state.screen_dimensions is not None and tuple(state.screen_dimensions) != screen:
+            width, height = state.screen_dimensions
+            parts.append(f"task screen {width} × {height} differs from the calibration's "
+                         f"{screen[0]} × {screen[1]}")
+        self.task_label.setText("Task: " + " · ".join(parts))
+
+    def _stimulus_items(self, stimulus: ScreenStimulus) -> list:
+        """A circle or a labelled box at the stimulus, in the rotated view."""
+        x, y = stimulus.position
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return []
+        width, height = (max(4.0, float(v)) for v in stimulus.size)
+        cx, cy = self._display_point(x, y)
+        if stimulus.stimulus_type == "circle":
+            radius = min(width, height) / 2
+            shape = W.QGraphicsEllipseItem(cx - radius, cy - radius, 2 * radius, 2 * radius)
+            shape.setPen(pg.mkPen(FIXATION_COLOR, width=2))
+            shape.setBrush(pg.mkBrush(0, 200, 0, 60))
+            label = pg.TextItem(stimulus.stimulus_id, color=FIXATION_COLOR, anchor=(0.5, 0))
+            label.setPos(cx, cy + radius)
+        else:
+            # The view is turned 90°, so the box's width and height swap.
+            shape = W.QGraphicsRectItem(cx - height / 2, cy - width / 2, height, width)
+            shape.setPen(pg.mkPen(STIMULUS_COLOR, width=2, style=C.Qt.PenStyle.DashLine))
+            shape.setBrush(pg.mkBrush(242, 163, 58, 40))
+            text = stimulus.stimulus_id
+            if stimulus.stimulus_type not in ("unknown", stimulus.stimulus_id):
+                text += f"\n{stimulus.stimulus_type}"
+            label = pg.TextItem(text, color="#ffffff", anchor=(0.5, 0.5))
+            label.setPos(cx, cy)
+        shape.setZValue(-5)
+        label.setZValue(-4)
+        return [shape, label]
 
     def update_sample(self, x: float, y: float, cr_x: float = math.nan) -> None:
         """Add one uncalibrated sample; cr_x is used by head compensation."""

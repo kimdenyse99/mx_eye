@@ -100,6 +100,11 @@ and provenance. The workspace members live in `packages/mx-eye`,
   a local active copy. Source/video/settings changes preserve the active profile.
   Only a matching declared input coordinate system is calibrated; mismatches stay
   loaded but are labelled inactive. Preview rotation is never sent over the network.
+- **Live task stimuli:** `Service.task_screen` (`TaskScreen` in `experiment_events.py`)
+  rebuilds the task's visible stimuli from MXBI Flow events with mx_calibrator's
+  rules and hands the GUI thread immutable snapshots; the calibration workspace
+  redraws them (20 Hz check, only on change) as circles (`circle`) or labelled
+  boxes under the gaze trace. Position/size only, no images.
 - **Head compensation (x):** calibration profiles accept mx_calibrator's
   `head_comp_x_slope` (k) and `head_comp_x_ref` (CR x reference, camera pixels);
   enter them in the calibration workspace or load an mx_calibrator export.

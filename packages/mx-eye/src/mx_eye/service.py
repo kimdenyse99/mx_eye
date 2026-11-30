@@ -26,7 +26,7 @@ from mx_eye_protocol.control import (
 
 from .config import MxEyeConfigStore, SourceMode
 from .control_server import ControlServer
-from .experiment_events import EventJournal
+from .experiment_events import EventJournal, TaskScreen
 from .paths import data_root
 from .recording import reserve_recording_directory
 from mx_eye_protocol.events import ExperimentEventKind
@@ -106,6 +106,7 @@ class Service:
         self._server_errors = []
         self._server = None
         self.experiment_events = EventJournal()
+        self.task_screen = TaskScreen()
         self._event_visit = None
         self._event_directory = None
         self._owner = threading.Thread(
@@ -218,6 +219,8 @@ class Service:
     def _experiment_event(self, event):
         if self.experiment_events.contains(event):
             return self.snapshot()
+        # Update the live task view first: starting a recording below can take a while.
+        self.task_screen.apply(event)
         owner = (event.run_id, event.visit_id)
         kind = event.kind
         if kind is ExperimentEventKind.ANIMAL_ENTERED and event.control_recording:

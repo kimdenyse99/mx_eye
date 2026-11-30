@@ -140,6 +140,16 @@ its declared input matches the tracking mode; otherwise the main status says it
 is inactive. The preview's 90° CCW rotation is display-only; output remains in
 Pygame screen pixels with the JSON's signed gains, rotation and screen-axis offsets.
 
+With MXBI Flow sending experiment events, the calibration workspace also shows
+where the task's stimuli are, live, under the gaze trace (switch: **Task
+stimuli**): `circle` stimuli (fixation points) as circles, everything else as a
+box labelled with its stimulus ID and type, at the position and size from each
+`stimulus_shown`/`stimulus_changed` event, removed on `stimulus_hidden` and
+cleared when the animal leaves or the run ends, as in mx_calibrator. The line
+above the view names the animal, stage and trial, and warns when the task's
+screen size differs from the calibration's. Images, colours and anything a task
+draws without a stimulus event are not shown.
+
 The source controls show Start/Stop for camera and simulation, or Open video for
 file playback. Switching source stops the current session. **Record** starts and
 stops recording independently; tracking starts without recording. Each recording

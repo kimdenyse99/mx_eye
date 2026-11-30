@@ -758,6 +758,7 @@ class Window(W.QMainWindow):
                 self.calibration_store,
                 self.service.config.value.calibration,
                 self,
+                task_screen=self.service.task_screen,
             )
             self.calibration_window.profileChanged.connect(
                 self.apply_calibration_profile
