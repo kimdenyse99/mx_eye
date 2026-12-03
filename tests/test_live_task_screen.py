@@ -115,3 +115,50 @@ def test_window_without_task_screen_hides_the_switch(tmp_path, monkeypatch):
     assert window.show_task.isHidden() and window.task_label.isHidden()
     window.close()
     app.processEvents()
+
+
+def test_window_redraws_when_an_event_arrives_without_polling(tmp_path, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    import threading
+
+    from PySide6 import QtWidgets as W
+    from mx_eye.calibration_gui import CalibrationWindow
+
+    app = W.QApplication.instance() or W.QApplication([])
+    screen = TaskScreen()
+    window = CalibrationWindow(CalibrationStore(tmp_path), CalibrationProfile(animal_id="m1"),
+                               task_screen=screen)
+    window._task_timer.stop()  # Only the event notification may redraw.
+    window.show()
+    app.processEvents()
+    # Events are applied on mx_eye's event thread, not the GUI thread.
+    worker = threading.Thread(target=screen.apply, args=(event(
+        "stimulus_shown", stimulus_id="fixation", stimulus_type="circle",
+        position=(512, 300), size=(40, 40)),))
+    worker.start()
+    worker.join()
+    app.processEvents()
+    assert len(window._task_items) == 2
+    # A closed window stops listening; reopening catches up at once.
+    window.close()
+    screen.apply(event("stimulus_hidden", stimulus_id="fixation"))
+    app.processEvents()
+    assert len(window._task_items) == 2
+    assert len(screen._listeners) == 0
+    window.show()
+    app.processEvents()
+    assert window._task_items == [] and len(screen._listeners) == 1
+    window.close()
+    app.processEvents()
+
+
+def test_a_failing_listener_does_not_break_event_handling():
+    screen = TaskScreen()
+    seen = []
+    screen.subscribe(lambda: 1 / 0)
+    unsubscribe = screen.subscribe(lambda: seen.append(screen.snapshot().revision))
+    screen.apply(event("stimulus_shown", stimulus_id="a"))
+    assert seen == [1] and screen.snapshot().revision == 1
+    unsubscribe()
+    screen.apply(event("stimulus_hidden", stimulus_id="a"))
+    assert seen == [1]

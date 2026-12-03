@@ -22,6 +22,8 @@ class CalibrationWindow(W.QMainWindow):
     """Screen-space gaze preview and coarse manual transform controls."""
 
     profileChanged = C.Signal(object)
+    # Emitted from the event thread; queued, so the redraw runs on the GUI thread.
+    taskChanged = C.Signal()
 
     def __init__(
         self,
@@ -123,8 +125,22 @@ class CalibrationWindow(W.QMainWindow):
         )
         self.plot.addItem(self.trace)
         self.plot.addItem(self.current)
+        # Redraw as soon as mx_eye applies a stimulus event. The slow timer only
+        # catches anything missed (e.g. a change while the window was opening).
+        self.taskChanged.connect(self._refresh_task, C.Qt.ConnectionType.QueuedConnection)
+        changed = self.taskChanged
+
+        def notify() -> None:
+            try:
+                changed.emit()
+            except RuntimeError:  # The window was deleted; nothing to redraw.
+                pass
+
+        self._notify_task = notify
+        self._unsubscribe_task = (task_screen.subscribe(notify)
+                                  if task_screen is not None else None)
         self._task_timer = C.QTimer(self)
-        self._task_timer.setInterval(50)
+        self._task_timer.setInterval(500)
         self._task_timer.timeout.connect(self._refresh_task)
         if task_screen is not None:
             self._task_timer.start()
@@ -426,6 +442,21 @@ class CalibrationWindow(W.QMainWindow):
             f"Saved and active · "
             f"{saved.created_at.astimezone().strftime('%Y-%m-%d %H:%M:%S')}"
         )
+
+    def _stop_task_updates(self, *_args) -> None:
+        if self._unsubscribe_task is not None:
+            self._unsubscribe_task()
+            self._unsubscribe_task = None
+
+    def closeEvent(self, event) -> None:
+        self._stop_task_updates()
+        super().closeEvent(event)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self.task_screen is not None and self._unsubscribe_task is None:
+            self._unsubscribe_task = self.task_screen.subscribe(self._notify_task)
+            self._refresh_task(force=True)
 
     def _refresh_task(self, force: bool = False) -> None:
         """Redraw the task's stimuli when MXBI Flow reported a change."""

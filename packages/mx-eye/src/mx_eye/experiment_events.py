@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import math
 import threading
 import time
@@ -11,6 +12,8 @@ from pathlib import Path
 from mx_eye_protocol.events import ExperimentEvent
 
 from .paths import data_root
+
+logger = logging.getLogger(__name__)
 
 
 class EventJournal:
@@ -68,7 +71,9 @@ class TaskScreen:
     Follows mx_calibrator's rules: stimulus_shown/changed place a stimulus with
     the event's position and size, stimulus_hidden removes it, and an animal
     leaving or the run ending clears the screen. Updated on the event thread,
-    read on the GUI thread, so readers get an immutable snapshot.
+    read on the GUI thread, so readers get an immutable snapshot. Subscribers
+    are called (on the event thread) after every change, so a view can redraw
+    at once instead of polling.
     """
 
     STIMULUS_KINDS = {"stimulus_shown", "stimulus_changed", "stimulus_hidden"}
@@ -79,6 +84,19 @@ class TaskScreen:
         self._context: dict[str, object] = {}
         self._screen: tuple[int, int] | None = None
         self._revision = 0
+        self._listeners: list = []
+
+    def subscribe(self, callback):
+        """Call ``callback()`` after every change; returns a function that unsubscribes."""
+        with self._lock:
+            self._listeners.append(callback)
+
+        def unsubscribe() -> None:
+            with self._lock:
+                if callback in self._listeners:
+                    self._listeners.remove(callback)
+
+        return unsubscribe
 
     def apply(self, event: ExperimentEvent) -> None:
         kind = str(event.kind)
@@ -102,6 +120,12 @@ class TaskScreen:
             elif kind in ("animal_left", "run_ended"):
                 self._stimuli.clear()
             self._revision += 1
+            listeners = list(self._listeners)
+        for listener in listeners:
+            try:
+                listener()
+            except Exception:  # noqa: BLE001 - a view must never break event handling
+                logger.exception("Task screen listener failed")
 
     def snapshot(self) -> ScreenState:
         with self._lock:
